@@ -2,8 +2,9 @@
  * from where motion seeds it.
  *
  * Loaded after genhexkins, so kinematicsForward() and kinematicsInverse()
- * resolve to it; the hal file sets genhexkins.limit-iterations to 8.  A
- * failed check fails the load, and a failed load fails the test.
+ * resolve to it; the hal files set genhexkins.limit-iterations to 8, one
+ * with no screw lead and one with a lead of 5.  A failed check fails the
+ * load, and a failed load fails the test.
  *
  * Motion runs the forward on the joint feedback every servo cycle, seeded
  * with the pose of the cycle before.  The iteration stepped roll, pitch
@@ -12,7 +13,13 @@
  * it converged linearly: a dozen iterations and more where Newton takes
  * three or four, and at large tilts not at all.  Over a grid of tilted
  * poses, seed the forward a little off each, as one cycle of motion
- * leaves it, and require the pose back within the limit.
+ * leaves it, and require the pose back within the limit.  With a screw
+ * lead the correction turns with the pose too, and a forward that left
+ * its rates out of the step took a dozen iterations again.
+ *
+ * Require the forward to fail, not converge, on a strut of NaN length.
+ * And where a strut's joint axes line up, require the inverse to return
+ * strut lengths, not the NaN of asin() past +-1.
  *
  * Author: LinuxCNC
  * License: GPL Version 2
@@ -41,6 +48,9 @@ MODULE_DESCRIPTION("genhexkins forward convergence checker");
 
 /* the coordinates of a pose the check compares: x, y, z, a, b and c */
 #define POSE_COORDS 6
+
+/* and the joints of the pose, its strut lengths */
+#define STRUTS 6
 
 static int comp_id = -1;
 static int failures;
@@ -90,6 +100,62 @@ static void check(const EmcPose *pose)
     }
 }
 
+/* a strut of NaN length has no pose, and the forward has to say so */
+static void check_nan(void)
+{
+    KINEMATICS_FORWARD_FLAGS ff = 0;
+    KINEMATICS_INVERSE_FLAGS inf = 0;
+    EmcPose pose = {{0, 0, 20}, 0, 0, 0, 0, 0, 0};
+    double joints[EMCMOT_MAX_JOINTS];
+
+    poses++;
+    if (kinematicsInverse(&pose, joints, &inf, &ff)) {
+        rtapi_print_msg(RTAPI_MSG_ERR, "hexfwdcheck: FAIL inverse at 0 0 20 0 0 0\n");
+        failures++;
+        return;
+    }
+    joints[0] = nan("");
+    if (!kinematicsForward(joints, &pose, &ff, &inf)) {
+        rtapi_print_msg(RTAPI_MSG_ERR, "hexfwdcheck: FAIL forward converged on a NaN strut\n");
+        failures++;
+    }
+}
+
+/* strut 2, counting from 0, has its joint axes opposed at this y, with
+   the rest of the pose as below; solved to double precision for the
+   default geometry */
+#define CORNER_Y 0.29604861213003236
+
+/* the inverse across that corner, 1024 doubles either side: with a
+   screw lead, rounding carries the dot product past -1 at some of them */
+static void check_corner(void)
+{
+    double y = CORNER_Y;
+    int nan_poses = 0;
+
+    for (int k = 0; k < 1024; k++) { y = nextafter(y, 0); }
+    for (int k = 0; k <= 2048; k++, y = nextafter(y, 1)) {
+        KINEMATICS_FORWARD_FLAGS ff = 0;
+        KINEMATICS_INVERSE_FLAGS inf = 0;
+        EmcPose pose = {{-2.34467, y, 18.1624}, 7.88488, -8.34429, -1.10029, 0, 0, 0};
+        double joints[EMCMOT_MAX_JOINTS];
+
+        poses++;
+        if (kinematicsInverse(&pose, joints, &inf, &ff)) {
+            nan_poses++;
+            continue;
+        }
+        for (int i = 0; i < STRUTS; i++) {
+            if (isnan(joints[i])) { nan_poses++; break; }
+        }
+    }
+    if (nan_poses) {
+        rtapi_print_msg(RTAPI_MSG_ERR, "hexfwdcheck: FAIL inverse gave no strut lengths at %d corner pose(s)\n",
+                        nan_poses);
+        failures++;
+    }
+}
+
 /* the hexapod-sim geometry, the module's defaults: home Z 20, struts near
    30; tilts to 30 degrees and the platform turned 45 */
 static const double tilt[] = { -30, -15, 0, 15, 30 };
@@ -114,6 +180,9 @@ int rtapi_app_main(void)
 {
     comp_id = hal_init("hexfwdcheck");
     if (comp_id < 0) { return comp_id; }
+
+    check_nan();
+    check_corner();
 
     for (size_t ia = 0; ia < NELEM(tilt); ia++) {
         for (size_t ib = 0; ib < NELEM(tilt); ib++) {

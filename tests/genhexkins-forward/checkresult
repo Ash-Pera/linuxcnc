@@ -1,3 +1,10 @@
 #!/bin/sh
-grep -q "converged within the limit" "$1" && ! grep -q "FAIL" "$1" &&
-    [ $(( $(awk '$NF == "genhexkins.last-iterations" { print $4 }' "$1") )) -gt 1 ]
+# both runs converged, with no screw lead and with one, and in each the
+# forward that set last-iterations took more than one
+[ "$(grep -c "converged within the limit" "$1")" = 2 ] && ! grep -q "FAIL" "$1" || exit 1
+n=0
+for v in $(awk '$NF == "genhexkins.last-iterations" { print $4 }' "$1"); do
+    [ $((v)) -gt 1 ] || exit 1
+    n=$((n + 1))
+done
+[ "$n" = 2 ]

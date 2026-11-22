@@ -1,0 +1,6 @@
+loadrt genhexkins
+# with a screw lead, still three or four
+setp genhexkins.screw-lead 5
+setp genhexkins.limit-iterations 8
+loadrt hexfwdcheck
+show pin genhexkins.last-iterations
