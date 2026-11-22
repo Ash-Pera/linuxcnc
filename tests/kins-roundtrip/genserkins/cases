@@ -1,0 +1,15 @@
+# The inverse comes back within 5e-9 degrees.  One blind to orientation
+# errors under 2e-7 radians came back 3e-7 off, and one that handed
+# back a seed closer than its convergence threshold 1e-6 off from a seed
+# that far.  With unrotate it takes at most 5 iterations; seeded with the
+# coupling left on, 9 to 12.
+loadrt genserkins
+check joints=9 tolexp=7 lo=-400,-100,-100,-400,10,-400 hi=400,100,100,400,170,400
+
+loadrt genserkins
+check joints=9 stepexp=6 tolexp=7 lo=-400,-100,-100,-400,10,-400 hi=400,100,100,400,170,400
+
+loadrt genserkins
+setp genserkins.unrotate-3 1
+setp genserkins.max-iterations 6
+check joints=9 tolexp=7 lo=-400,-100,-100,-400,10,-400 hi=400,100,100,400,170,400
