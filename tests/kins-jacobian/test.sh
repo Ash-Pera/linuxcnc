@@ -146,6 +146,9 @@ run "three21kins" "" "joints=6 r1=1 r2=2 r3=4 base=15,0,0,10,0,20 angles=20,45,-
 run "genserkins" "" "joints=9 r1=1 r2=2 r3=4 base=15,0,0,10,0,20 angles=20,45,-35,70 check=fwd"
 # and with a joint counted relative to the one before it
 run "genserkins" "setp genserkins.unrotate-3 1" "joints=9 r1=1 r2=2 r3=4 base=15,0,0,10,0,20 angles=20,45,-35,70 check=fwd"
+# and with two in a row, each counted relative to the one before it
+run "genserkins" "setp genserkins.unrotate-2 1
+setp genserkins.unrotate-3 1" "joints=9 r1=1 r2=2 r3=4 base=15,0,0,10,0,20 angles=20,45,-35,70 check=fwd"
 
 # parallel machines.  The struts cannot tilt the platform far, and the
 # forward of the hexapod and the pentapod iterates to a tolerance, so the

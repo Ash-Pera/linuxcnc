@@ -402,6 +402,20 @@ static rtapi_s32 unrotate_of(const kins_params *p, int link)
     return (rtapi_s32)p->geometry[P_UNROT(link)];
 }
 
+/* one joint's kinematic angle in radians, from the joints in degrees.
+   With unrotate-N set, joint N is its kinematic angle plus unrotate times
+   joint N-1, both as motion holds them, as for two joints driven from the
+   same link; the inverse puts the coupling back the same way */
+static double kin_angle(const kins_params *p, const double *joint, int link)
+{
+    double q = joint[link] * (PM_PI / 180);
+    rtapi_s32 unrotate = unrotate_of(p, link);
+
+    if (link && unrotate)
+        q -= unrotate * joint[link-1] * (PM_PI / 180);
+    return q;
+}
+
 /* compute the forward jacobian function:
    the jacobian is a linear approximation of the kinematics function.
    It is calculated using derivation of the position transformation matrix,
@@ -538,13 +552,9 @@ static int genser_jacobian(const kins_params *p, const double *joint,
 
     memset(jac, 0, EMCMOT_MAX_JOINTS * EMCMOT_MAX_AXIS * sizeof(jac[0][0]));
 
-    // the kinematic joint angles, in radians and with the unrotate
-    // coupling removed, exactly as the forward prepares them
+    // the kinematic joint angles, exactly as the forward prepares them
     for (link = 0; link < genser->link_num; link++) {
-        rtapi_s32 unrotate = unrotate_of(p, link);
-        jest[link] = joint[link] * (PM_PI / 180);
-        if (link && unrotate)
-            jest[link] -= unrotate * jest[link-1];
+        jest[link] = kin_angle(p, joint, link);
     }
 
     matrix_init(&Jfwd, 6, genser->link_num);
@@ -622,10 +632,7 @@ static int genser_forward(const kins_params *p, kins_scratch *s,
 
     for (i=0; i< 6; i++)  {
         // convert to radians to pass to genser_kin_fwd
-        jcopy[i] = joint[i] * PM_PI / 180;
-        rtapi_s32 unrotate = unrotate_of(p, i);
-        if ((i) && unrotate)
-            jcopy[i] -= unrotate * jcopy[i-1];
+        jcopy[i] = kin_angle(p, joint, i);
     }
 
     // AJ: convert from emc2 coords (XYZABC - which are actually rpy euler
@@ -722,10 +729,7 @@ static int genser_inverse(const kins_params *p, kins_scratch *s,
     /* joint estimate: joints[] less unrotate coupling, as in the forward */
     for (link = 0; link < genser->link_num; link++) {
         // jest, and the rest of joint related calcs are in radians
-        rtapi_s32 unrotate = unrotate_of(p, link);
-        jest[link] = joints[link] * (PM_PI / 180);
-        if (link && unrotate)
-            jest[link] -= unrotate * jest[link-1];
+        jest[link] = kin_angle(p, joints, link);
     }
 
     for (genser->iterations = 0;
