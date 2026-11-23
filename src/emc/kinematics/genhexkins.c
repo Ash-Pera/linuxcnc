@@ -356,30 +356,39 @@ static int StrutLengthCorrection(const genhex_geometry *g,
                                  const int strut_number,
                                  double * correction)
 {
-  PmCartesian nb2, nb3, na1, na2;
-  double dotprod;
+  PmCartesian nb2, na1, na2, cross;
+  double s, c;
 
-  /* define base joints axis vectors */
+  /* the joint axes across the strut, at the base and at the platform */
   pmCartCartCross(&g->nb1[strut_number], StrutVectUnit, &nb2);
-  pmCartCartCross(StrutVectUnit, &nb2, &nb3);
-  pmCartUnitEq(&nb3);
-
-  /* define platform joints axis vectors */
   pmMatCartMult(RMatrix, &g->na0[strut_number], &na1);
   pmCartCartCross(&na1, StrutVectUnit, &na2);
-  pmCartUnitEq(&na2);
 
-  /* define dot product, clamped: where a strut's joint axes line up,
-     as they do inside the default geometry's range, rounding can carry
-     it past +-1, and asin() of that is NaN */
-  pmCartCartDot(&nb3, &na2, &dotprod);
-  if (dotprod > 1.0) dotprod = 1.0;
-  if (dotprod < -1.0) dotprod = -1.0;
+  /* the screw turns with the twist of one about the strut, the angle
+     from nb2 to na2, signed; asin() of its sine folded it back at a
+     quarter turn, where the correction then had a corner */
+  pmCartCartCross(&nb2, &na2, &cross);
+  pmCartCartDot(&cross, StrutVectUnit, &s);
+  pmCartCartDot(&nb2, &na2, &c);
 
-  *correction = g->screw_lead * asin(dotprod) / PM_2_PI;
+  *correction = g->screw_lead * atan2(s, c) / PM_2_PI;
 
   return 0;
 } // StrutLengthCorrection()
+
+/* the correction moved by one lead to within a quarter lead of want, the
+   correction the joint passed in implies; the twist wraps at a half turn
+   and the screw does not.  A joint further off, as before the first cycle,
+   leaves it as it is */
+static double nearest_lead(double corr, double want, double lead)
+{
+  double k = round((want - corr) / lead);
+
+  if (fabs(k) == 1.0 && fabs(want - (corr + k * lead)) < fabs(lead) / 4) {
+    return corr + k * lead;
+  }
+  return corr;
+}
 
 /* the screw correction of strut i at a pose */
 static int correction_at(const genhex_geometry *g, const PmCartesian *trans,
@@ -427,7 +436,9 @@ static int add_correction_rates(const genhex_geometry *g,
       if (correction_at(g, &t, &Rk, i, &c)) {
         return -1;
       }
-      rows[i][k] += (c - corr[i]) / h;
+      /* across the wrap the two differ by about a lead */
+      c -= corr[i];
+      rows[i][k] += (c - g->screw_lead * round(c / g->screw_lead)) / h;
     }
   }
   return 0;
@@ -543,6 +554,7 @@ static int genhex_forward(const kins_params *p, kins_scratch *s,
       if (g.screw_lead != 0.0) {
         /* enable strut length correction */
         StrutLengthCorrection(&g, &InvKinStrutVectUnit, &RMatrix, i, &corr[i]);
+        corr[i] = nearest_lead(corr[i], joints[i] - InvKinStrutLength, g.screw_lead);
         /* define corrected joint lengths */
         InvKinStrutLength += corr[i];
       }
@@ -679,6 +691,7 @@ static int genhex_inverse(const kins_params *p, kins_scratch *s,
       }
       /* define correction value and corrected joint lengths */
       StrutLengthCorrection(&g, &InvKinStrutVectUnit, &RMatrix, i, &corr);
+      corr = nearest_lead(corr, joints[i] - InvKinStrutLength, g.screw_lead);
       s->out[P_CORR(i)] = corr;
       InvKinStrutLength += corr;
     }
